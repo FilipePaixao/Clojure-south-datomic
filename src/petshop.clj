@@ -51,19 +51,21 @@
               :db/valueType   :db.type/string
               :db/cardinality :db.cardinality/one}
              {:db/ident       :owner/pets
-              :db/valueType   :change-me ;; TODO: 1, hint: what is the valueType for a ref? https://docs.datomic.com/schema/schema-reference.html#db-valuetype
-              :db/change-me   :db.cardinality/change-me}
+              :db/valueType   :db.type/ref ;; TODO: 1, hint: what is the valueType for a ref? https://docs.datomic.com/schema/schema-reference.html#db-valuetype
+              :db/cardinality   :db.cardinality/many}
              {:db/ident       :pet/id
               :db/valueType   :db.type/uuid
               :db/cardinality :db.cardinality/one
-              :db/unique      :change-me} ;; TODO: 2, hint: what is the value to define it as unique? https://docs.datomic.com/schema/schema-reference.html#db-unique
+              :db/unique      :db.unique/identity} ;; TODO: 2, hint: what is the value to define it as unique? https://docs.datomic.com/schema/schema-reference.html#db-unique
              {:db/ident       :pet/name
               :db/valueType   :db.type/string
               :db/cardinality :db.cardinality/one}
              {:db/ident       :pet/type
               :db/valueType   :db.type/ref ;; INFO: It's a ref to what? To any entity that exists, it's up to our application to reference to the correct enum.
               :db/cardinality :db.cardinality/one}
-             {:db/ident :pet.type/cat}]) ;; TODO 3, :pet.type/dog, :pet.type/other need to be added. https://docs.datomic.com/schema/schema-modeling.html#enums
+             {:db/ident :pet.type/cat}
+             {:db/ident :pet.type/dog}
+             {:db/ident :pet.type/other}])
 
 ;; We can proceed to transact it to the database. Yes, it's like any other transaction.
 @(d/transact conn schema)
@@ -82,22 +84,24 @@
 @(d/transact conn [{:owner/id   owner-id
                     :owner/name "Rana"
                     :owner/pets [{:db/id    "F" ;; INFO: What is this? You can learn more about it here: https://docs.datomic.com/transactions/transaction-data-reference.html#tempids
-                                  :pet/id   :change-me
+                                  :pet/id  (d/squuid)
                                   :pet/name "Floki"
-                                  :pet/type :change-me}]}]) ;; Hint: :pet/type has different enums available (:pet.type/dog, :pet.type/cat)
+                                  :pet/type :pet.type/cat}]}]) ;; Hint: :pet/type has different enums available (:pet.type/dog, :pet.type/cat)
 
 ;; As you can see you can transact nested entities!
 ;; Also notice I'm not adding an email here there is no check for required data
 
 ;; TODO: Add another cat to :owner/pets
 (def bjorn-id (d/squuid))
+(def hannah-id (d/squuid))
 
 ;; INFO: The return of the transaction info: https://docs.datomic.com/transactions/transaction-processing.html#monitoring-transactions
-(def tx-return @(d/transact conn [{:owner/id   :change-me
+(def tx-return @(d/transact conn [{:owner/id   hannah-id
+                                   :owner/name "Hannah"
                                    :owner/pets [{:db/id    "B"
-                                                 :pet/id   :change-me
+                                                 :pet/id   bjorn-id
                                                  :pet/name "Bjorn"
-                                                 :pet/type :change-me}]}]))
+                                                 :pet/type :pet.type/cat}]}]))
 
 ;; See what's inside
 (pprint/pprint tx-return)
@@ -107,7 +111,7 @@
 ;;       it will implicitly create two assertions one to retract the old value and one to add the new one
 ;;       https://docs.datomic.com/client-tutorial/retract.html#implicit-retract
 ;; TODO Hannah's name is wrong; lets create a new transaction to fix it
-@(d/transact conn [[:db/add [:change-me :change-me] :owner/name "Hanna"]])
+@(d/transact conn [[:db/add [:owner/id hannah-id] :owner/name "Hanna"]])
 
 ;; Let's see the datoms about the created entities on my database, don't worry about understanding this query now
 
@@ -124,7 +128,7 @@
 @(d/transact conn [[:db/add "P" :pet/id (d/squuid)]
                    [:db/add "P" :pet/name "Poti"]
                    [:db/add "P" :pet/type :pet.type/cat]
-                   [:db/add [:owner/id owner-id] :owner/pets "change-me"]]) ;; INFO: https://docs.datomic.com/schema/identity.html#lookup-refs
+                   [:db/add [:owner/id owner-id] :owner/pets "P"]]) ;; INFO: https://docs.datomic.com/schema/identity.html#lookup-refs
 
 ;; INFO: This is pull, another API we can use to query our data.
 ;;       https://docs.datomic.com/query/query-pull.html
@@ -132,7 +136,8 @@
 (d/pull (d/db conn) [:db/id :owner/name :owner/email {:owner/pets [:pet/name]}] [:owner/id owner-id])
 
 ;; TODO Add an email on Hanna's entity, you can use the list form or the map form
-@(d/transact conn [{:owner/id .....}])
+@(d/transact conn [{:owner/id    hannah-id
+                    :owner/email "hanna@email.com"}])
 
 ;; INFO: Remember we said that schemas are also entities, we can query them using pull.
 
@@ -152,7 +157,9 @@
 ;;       https://docs.datomic.com/transactions/transaction-data-reference.html#reified-txes
 
 ;; TODO add a new attribute called :audit/email with dataType string.
-(def audit-schema [{:db/ident :audit/email ......}]) ;; hint: remember to add :db/cardinality and :db/valueType
+(def audit-schema [{:db/ident       :audit/email
+                    :db/valueType   :db.type/string
+                    :db/cardinality :db.cardinality/one}]) ;; hint: remember to add :db/cardinality and :db/valueType
 
 @(d/transact conn audit-schema)
 (def fiona-id (d/squuid))
@@ -204,7 +211,7 @@
 
 (def as-of-tx (first (d/q '[:find [?tx]
                             :in $ ?owner-id
-                            :where [?e :owner/id ?owner-id]] ;; hint: [e a v tx]
+                            :where [?e :owner/id ?owner-id ?tx]] ;; hint: [e a v tx]
                           db owner-id)))
 
 ;; INFO: `d/as-of`, view until a defined point on time
