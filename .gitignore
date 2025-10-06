@@ -2,3 +2,6 @@
 .idea/
 .nrepl-port
 day-of-datomic-conj.iml
+.calva
+.clj-kondo
+.lsp
